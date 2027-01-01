@@ -1,0 +1,897 @@
+================================================================================
+Exercise 1: Overloading, Varargs, Pass by Value, Reference Aliasing & GC Island
+================================================================================
+
+class Account {
+    String owner;
+    double balance;
+    Account linkedBackup;
+
+    void add(int amount) {
+        balance += amount;
+        System.out.println("add(int)");
+    }
+
+    void add(double amount) {
+        balance += amount;
+        System.out.println("add(double)");
+    }
+
+    void add(int... amounts) {
+        for (int a : amounts) balance += a;
+        System.out.println("add(varargs)");
+    }
+}
+
+public class CorePayApp {
+    static void mutate(int bonus, String tag, Account a1, Account a2) {
+        bonus = 999;
+        tag = "VIP";
+        a1.balance += 50.0;
+        a2 = new Account();
+        a2.balance = 9999.0;
+    }
+
+    public static void main(String[] args) {
+        Account primary = new Account();
+        primary.owner = "Alice";
+        primary.balance = 100.0;
+
+        Account secondary = new Account();
+        secondary.balance = 200.0;
+
+        primary.add(10);
+        primary.add(10, 20);
+
+        int bonus = 5;
+        String tag = "BASIC";
+        mutate(bonus, tag, primary, secondary);
+
+        System.out.println("bonus=" + bonus + " | tag=" + tag);
+        System.out.println("primary=" + primary.balance + " | secondary=" + secondary.balance);
+
+        Account alias = primary;
+        System.out.println("sameBefore=" + (alias == primary));
+        primary = null;
+        System.out.println("sameAfter=" + (alias == primary));
+        System.out.println("aliasBalance=" + alias.balance);
+
+        Account x = new Account();
+        Account y = new Account();
+        x.linkedBackup = y;
+        y.linkedBackup = x;
+        x = null;
+        y = null;
+        System.out.println("islandReady");
+    }
+}
+
+--- Output ---
+add(int)
+add(varargs)
+bonus=5 | tag=BASIC
+primary=180.0 | secondary=200.0
+sameBefore=true
+sameAfter=false
+aliasBalance=180.0
+islandReady
+
+
+================================================================================
+Exercise 2: Static Members, Blank Final, Constructors, Copy Constructor & Factory
+================================================================================
+
+import static java.lang.Math.max;
+
+class Account {
+    static int nextId = 1;
+    final int id;
+    String owner;
+    double balance;
+
+    Account() {
+        this("Guest", 0.0);
+    }
+
+    Account(String owner, double balance) {
+        this.id = nextId++;
+        this.owner = owner;
+        this.balance = max(0.0, balance);
+    }
+
+    Account(Account other) {
+        this(other.owner, other.balance);
+    }
+
+    void info() {
+        int localStep = 10;
+        localStep++;
+        System.out.println("id=" + id + " owner=" + owner + " bal=" + balance + " step=" + localStep);
+    }
+}
+
+class AuditToken {
+    private static int count = 0;
+    final String code;
+
+    private AuditToken(String code) {
+        this.code = code + "-" + (++count);
+    }
+
+    static AuditToken issue(String prefix) {
+        return new AuditToken(prefix);
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) {
+        Account a1 = new Account();
+        Account a2 = new Account("Alice", -50.0);
+        Account a3 = new Account(a2);
+        a3.owner = "CopyAlice";
+
+        a1.info();
+        a2.info();
+        a3.info();
+
+        System.out.println("nextId=" + Account.nextId);
+        AuditToken t1 = AuditToken.issue("TX");
+        AuditToken t2 = AuditToken.issue("TX");
+        System.out.println(t1.code + " | " + t2.code);
+    }
+}
+
+--- Output ---
+id=1 owner=Guest bal=0.0 step=11
+id=2 owner=Alice bal=0.0 step=11
+id=3 owner=CopyAlice bal=0.0 step=11
+nextId=4
+TX-1 | TX-2
+
+
+================================================================================
+Exercise 3: Initialization Order, Static/Instance Blocks & Constructor Override Trap
+================================================================================
+
+abstract class BaseAccount {
+    static final String CURRENCY = "DZD";
+    static {
+        System.out.print("S1 ");
+    }
+    {
+        System.out.print("I1 ");
+    }
+    final int level;
+
+    BaseAccount() {
+        this.level = 1;
+        System.out.print("C1 ");
+        showType();
+    }
+
+    abstract void showType();
+}
+
+final class PremiumAccount extends BaseAccount {
+    static final int BONUS_RATE = 10;
+    static {
+        System.out.print("S2 ");
+    }
+    {
+        System.out.print("I2 ");
+    }
+    int cashback = 50;
+
+    PremiumAccount() {
+        System.out.print("C2 ");
+    }
+
+    @Override
+    void showType() {
+        System.out.print("[cashback=" + cashback + "] ");
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) {
+        System.out.println("RATE=" + PremiumAccount.BONUS_RATE);
+        System.out.print("FIRST: ");
+        BaseAccount acc1 = new PremiumAccount();
+        System.out.print("| SECOND: ");
+        BaseAccount acc2 = new PremiumAccount();
+        System.out.println();
+
+        if (acc1 instanceof PremiumAccount p) {
+            System.out.println("finalCashback=" + p.cashback + " " + BaseAccount.CURRENCY);
+        }
+    }
+}
+
+--- Output ---
+RATE=10
+FIRST: S1 S2 I1 C1 [cashback=0] I2 C2 | SECOND: I1 C1 [cashback=0] I2 C2 
+finalCashback=50 DZD
+
+
+================================================================================
+Exercise 4: Access Modifiers, Encapsulation, Immutability & Defensive Copy
+================================================================================
+
+import java.util.Date;
+
+class Wallet {
+    private double balance;
+    int packageLimit = 500;
+    protected String tier = "STD";
+    public final String owner;
+
+    Wallet(String owner, double initialBalance) {
+        this.owner = owner;
+        if (initialBalance < 0) throw new IllegalArgumentException("Negative initial balance");
+        this.balance = initialBalance;
+    }
+
+    public double getBalance() {
+        return balance;
+    }
+
+    public void deposit(double amount) {
+        if (amount <= 0) throw new IllegalArgumentException("Invalid deposit");
+        balance += amount;
+    }
+}
+
+final class ImmutableReceipt {
+    private final String txId;
+    private final double amount;
+    private final Date timestamp;
+
+    public ImmutableReceipt(String txId, double amount, Date timestamp) {
+        this.txId = txId;
+        this.amount = amount;
+        this.timestamp = new Date(timestamp.getTime());
+    }
+
+    public String getTxId() { return txId; }
+    public double getAmount() { return amount; }
+
+    public Date getTimestamp() {
+        return new Date(timestamp.getTime());
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) {
+        Wallet w = new Wallet("Alice", 200.0);
+        w.deposit(100.0);
+        System.out.println("bal=" + w.getBalance() + " | limit=" + w.packageLimit + " | tier=" + w.tier);
+
+        Date now = new Date(1000L);
+        ImmutableReceipt r = new ImmutableReceipt("TX-1", 100.0, now);
+
+        now.setTime(9999L);
+        r.getTimestamp().setTime(7777L);
+
+        System.out.println("external=" + now.getTime());
+        System.out.println("receipt=" + r.getTimestamp().getTime());
+    }
+}
+
+--- Output ---
+bal=300.0 | limit=500 | tier=STD
+external=9999
+receipt=1000
+
+
+================================================================================
+Exercise 5: Inheritance, Composition, Field/Method Hiding, Covariant Return & Casting
+================================================================================
+
+class FraudEngine {
+    void scan() {
+        System.out.println("FraudEngine: OK");
+    }
+}
+
+class PaymentProcessor {
+    String label = "BaseProcessor";
+
+    static void protocol() {
+        System.out.println("Protocol: V1");
+    }
+
+    PaymentProcessor copy() {
+        return new PaymentProcessor();
+    }
+
+    void process(double amount) {
+        System.out.println("Base paying: " + amount);
+    }
+}
+
+class CardProcessor extends PaymentProcessor {
+    String label = "CardProcessor";
+    private final FraudEngine fraudEngine = new FraudEngine();
+
+    static void protocol() {
+        System.out.println("Protocol: V2-Card");
+    }
+
+    @Override
+    CardProcessor copy() {
+        return new CardProcessor();
+    }
+
+    @Override
+    void process(double amount) {
+        fraudEngine.scan();
+        System.out.println("Card paying: " + amount);
+    }
+
+    void verifyCvv() {
+        System.out.println("CVV verified");
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) {
+        PaymentProcessor p = new CardProcessor();
+
+        p.process(150.0);
+        p.protocol();
+        System.out.println("label=" + p.label);
+
+        PaymentProcessor cloned = p.copy();
+        System.out.println("clonedIsCard=" + (cloned instanceof CardProcessor));
+
+        if (p instanceof CardProcessor cp) {
+            cp.verifyCvv();
+        }
+    }
+}
+
+--- Output ---
+FraudEngine: OK
+Card paying: 150.0
+Protocol: V1
+label=BaseProcessor
+clonedIsCard=true
+CVV verified
+
+
+================================================================================
+Exercise 6: Interfaces (Marker, Functional, Default/Static/Private) & Sealed Types
+================================================================================
+
+interface Auditable {}
+
+@FunctionalInterface
+interface FeeRule {
+    double calculate(double amount);
+    default double minFee() { return 1.0; }
+}
+
+interface Payable {
+    void pay(double amount);
+
+    static boolean isValid(double amount) { return amount > 0; }
+
+    private void log(String msg) {
+        System.out.println("[LOG] " + msg);
+    }
+
+    default void receipt(double amount) {
+        log("Payable receipt: " + amount);
+    }
+}
+
+interface Traceable {
+    default void receipt(double amount) {
+        System.out.println("[TRACE] " + amount);
+    }
+}
+
+sealed interface PaymentOutcome permits Approved, Declined {}
+
+final class Approved implements PaymentOutcome {
+    final String txId = "TX-777";
+}
+
+non-sealed class Declined implements PaymentOutcome {
+    final String reason = "Insufficient balance";
+}
+
+class SmartGateway implements Payable, Traceable, Auditable {
+    @Override
+    public void pay(double amount) {
+        if (Payable.isValid(amount)) {
+            System.out.println("Paid: " + amount);
+            receipt(amount);
+        }
+    }
+
+    @Override
+    public void receipt(double amount) {
+        Payable.super.receipt(amount);
+    }
+
+    double applyFee(double amount, FeeRule rule) {
+        return amount + rule.calculate(amount);
+    }
+}
+
+public class CorePayApp {
+    static String describe(PaymentOutcome outcome) {
+        return switch (outcome) {
+            case Approved a -> "OK: " + a.txId;
+            case Declined d -> "ERR: " + d.reason;
+        };
+    }
+
+    public static void main(String[] args) {
+        SmartGateway gw = new SmartGateway();
+        gw.pay(100.0);
+
+        double total = gw.applyFee(100.0, x -> x * 0.05);
+        System.out.println("total=" + total + " | auditable=" + (gw instanceof Auditable));
+        System.out.println(describe(new Approved()));
+    }
+}
+
+--- Output ---
+Paid: 100.0
+[LOG] Payable receipt: 100.0
+total=105.0 | auditable=true
+OK: TX-777
+
+
+================================================================================
+Exercise 7: Nested/Inner/Local/Anonymous Classes, Lambdas & Method References
+================================================================================
+
+import java.util.List;
+import java.util.function.Function;
+
+class CorePaySystem {
+    private final String systemId = "CP-MAIN";
+
+    static class HealthCheck {
+        static String ping() {
+            return "PING: OK";
+        }
+    }
+
+    class SessionMonitor {
+        void printSystem() {
+            System.out.println("Monitor on: " + CorePaySystem.this.systemId);
+        }
+    }
+
+    void runLocalTask() {
+        int multiplier = 2;
+
+        class LocalFormatter {
+            String format(String s) {
+                return s + "x" + multiplier;
+            }
+        }
+
+        Runnable anon = new Runnable() {
+            @Override
+            public void run() {
+                System.out.println("Anon class: " + this.getClass().getSimpleName().isEmpty());
+                System.out.println("Formatted: " + new LocalFormatter().format("TX"));
+            }
+        };
+
+        Runnable lambda = () -> System.out.println("Lambda this: " + this.systemId);
+
+        anon.run();
+        lambda.run();
+    }
+
+    static String normalize(String code) {
+        return code.trim().toUpperCase();
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) {
+        System.out.println(CorePaySystem.HealthCheck.ping());
+
+        CorePaySystem sys = new CorePaySystem();
+        CorePaySystem.SessionMonitor monitor = sys.new SessionMonitor();
+        monitor.printSystem();
+
+        sys.runLocalTask();
+
+        Function<String, String> ref = CorePaySystem::normalize;
+        List.of(" usd ", " dzd ").stream()
+            .map(ref)
+            .forEach(System.out::println);
+    }
+}
+
+--- Output ---
+PING: OK
+Monitor on: CP-MAIN
+Anon class: true
+Formatted: TXx2
+Lambda this: CP-MAIN
+USD
+DZD
+
+
+================================================================================
+Exercise 8: Advanced Enums, Records with Compact Constructor & Generics (PECS)
+================================================================================
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+
+enum FeeType {
+    FLAT {
+        @Override
+        public double compute(double amount) { return 5.0; }
+    },
+    PERCENT {
+        @Override
+        public double compute(double amount) { return amount * 0.02; }
+    };
+
+    public abstract double compute(double amount);
+}
+
+record TxEntry(String currency, double amount) {
+    TxEntry {
+        if (amount < 0) throw new IllegalArgumentException("Negative amount");
+        currency = currency.trim().toUpperCase();
+    }
+}
+
+class LedgerBox<T extends Number> {
+    private final T value;
+
+    LedgerBox(T value) { this.value = value; }
+
+    double asDouble() { return value.doubleValue(); }
+}
+
+public class CorePayApp {
+    static double sumNumbers(List<? extends Number> list) {
+        double total = 0.0;
+        for (Number n : list) total += n.doubleValue();
+        return total;
+    }
+
+    static void addBonus(List<? super Integer> list) {
+        list.add(25);
+    }
+
+    public static void main(String[] args) {
+        EnumMap<FeeType, Double> fees = new EnumMap<>(FeeType.class);
+        fees.put(FeeType.FLAT, FeeType.FLAT.compute(200.0));
+        fees.put(FeeType.PERCENT, FeeType.PERCENT.compute(200.0));
+        System.out.println("FLAT=" + fees.get(FeeType.FLAT) + " | PERCENT=" + fees.get(FeeType.PERCENT));
+
+        TxEntry e1 = new TxEntry(" dzd ", 150.0);
+        TxEntry e2 = new TxEntry("DZD", 150.0);
+        System.out.println(e1.currency() + " | equal=" + e1.equals(e2));
+
+        LedgerBox<Integer> box = new LedgerBox<>(50);
+        List<Number> numbers = new ArrayList<>(List.of(10, 20.5));
+        addBonus(numbers);
+        System.out.println("box=" + box.asDouble() + " | sum=" + sumNumbers(numbers));
+    }
+}
+
+--- Output ---
+FLAT=5.0 | PERCENT=4.0
+DZD | equal=true
+box=50.0 | sum=55.5
+
+
+================================================================================
+Exercise 9: Object Contracts (equals, hashCode, toString), Deep Copy & Sorting
+================================================================================
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+class Merchant implements Cloneable, Comparable<Merchant> {
+    final int id;
+    final String name;
+    final int rating;
+    int[] dailyTotals;
+
+    Merchant(int id, String name, int rating, int[] dailyTotals) {
+        this.id = id;
+        this.name = name;
+        this.rating = rating;
+        this.dailyTotals = dailyTotals;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Merchant m)) return false;
+        return id == m.id && Objects.equals(name, m.name);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, name);
+    }
+
+    @Override
+    public String toString() {
+        return name + ":" + rating;
+    }
+
+    @Override
+    protected Merchant clone() throws CloneNotSupportedException {
+        Merchant copy = (Merchant) super.clone();
+        copy.dailyTotals = this.dailyTotals.clone();
+        return copy;
+    }
+
+    @Override
+    public int compareTo(Merchant other) {
+        return Integer.compare(this.rating, other.rating);
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) throws Exception {
+        Set<Merchant> set = new HashSet<>();
+        Merchant m1 = new Merchant(1, "Zara", 4, new int[]{100, 200});
+        Merchant m2 = new Merchant(1, "Zara", 4, new int[]{999});
+        set.add(m1);
+        set.add(m2);
+        System.out.println("setSize=" + set.size() + " | class=" + m1.getClass().getSimpleName());
+
+        Merchant cloned = m1.clone();
+        cloned.dailyTotals[0] = 555;
+        System.out.println("orig[0]=" + m1.dailyTotals[0] + " | clone[0]=" + cloned.dailyTotals[0]);
+
+        List<Merchant> list = new ArrayList<>(List.of(
+            new Merchant(2, "Beta", 5, new int[]{0}),
+            new Merchant(3, "Alpha", 5, new int[]{0}),
+            new Merchant(4, "Gamma", 2, new int[]{0})
+        ));
+        Collections.sort(list);
+        System.out.println("Natural: " + list);
+
+        list.sort(Comparator.comparingInt((Merchant m) -> m.rating)
+                            .reversed()
+                            .thenComparing(m -> m.name));
+        System.out.println("Custom: " + list);
+    }
+}
+
+--- Output ---
+setSize=1 | class=Merchant
+orig[0]=100 | clone[0]=555
+Natural: [Gamma:2, Beta:5, Alpha:5]
+Custom: [Alpha:5, Beta:5, Gamma:2]
+
+
+================================================================================
+Exercise 10: Checked Exceptions, Class Relationships & try-with-resources
+================================================================================
+
+class InsufficientFundsException extends Exception {
+    InsufficientFundsException(String msg) { super(msg); }
+}
+
+class SecurityChip {
+    final String serial;
+    SecurityChip(String serial) { this.serial = serial; }
+}
+
+class BankNetwork {
+    final String name;
+    BankNetwork(String name) { this.name = name; }
+}
+
+class ReceiptPrinter {
+    void print(String text) { System.out.println("RECEIPT: " + text); }
+}
+
+class PaymentSession implements AutoCloseable {
+    private final SecurityChip chip;
+    private final BankNetwork network;
+
+    PaymentSession(BankNetwork network) {
+        this.network = network;
+        this.chip = new SecurityChip("CHIP-99");
+    }
+
+    void withdraw(double balance, double amount, ReceiptPrinter printer)
+            throws InsufficientFundsException {
+        if (amount > balance) {
+            throw new InsufficientFundsException("Low balance on " + network.name);
+        }
+        printer.print("Withdrawn " + amount + " via " + chip.serial);
+    }
+
+    @Override
+    public void close() {
+        System.out.println("Session closed automatically");
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) {
+        BankNetwork net = new BankNetwork("SATIM");
+        ReceiptPrinter printer = new ReceiptPrinter();
+
+        try (PaymentSession session = new PaymentSession(net)) {
+            session.withdraw(100.0, 150.0, printer);
+        } catch (InsufficientFundsException e) {
+            System.out.println("Caught: " + e.getMessage());
+        } finally {
+            System.out.println("Finally block executed");
+        }
+    }
+}
+
+--- Output ---
+Session closed automatically
+Caught: Low balance on SATIM
+Finally block executed
+
+
+================================================================================
+Exercise 11: Serialization, transient/volatile/synchronized, Singleton, DI & Decorator
+================================================================================
+
+import java.io.*;
+
+class SessionData implements Serializable {
+    String user = "user";
+    transient String secretPin = "9988";
+    volatile boolean active = true;
+
+    synchronized void close() {
+        active = false;
+    }
+}
+
+class GatewayConfig {
+    private static volatile GatewayConfig instance;
+    final String env = "PROD";
+
+    private GatewayConfig() {}
+
+    public static GatewayConfig getInstance() {
+        if (instance == null) {
+            synchronized (GatewayConfig.class) {
+                if (instance == null) {
+                    instance = new GatewayConfig();
+                }
+            }
+        }
+        return instance;
+    }
+}
+
+interface TaxStrategy {
+    double calculate(double amount);
+}
+
+class StandardTax implements TaxStrategy {
+    public double calculate(double amount) { return amount * 0.10; }
+}
+
+class InvoiceService {
+    private final TaxStrategy strategy;
+
+    InvoiceService(TaxStrategy strategy) {
+        this.strategy = strategy;
+    }
+
+    double total(double amount) {
+        return amount + strategy.calculate(amount);
+    }
+}
+
+interface Payment {
+    double cost();
+}
+
+class BasePayment implements Payment {
+    public double cost() { return 100.0; }
+}
+
+class ExpressDecorator implements Payment {
+    private final Payment base;
+
+    ExpressDecorator(Payment base) { this.base = base; }
+
+    public double cost() { return base.cost() + 15.0; }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) throws Exception {
+        SessionData s = new SessionData();
+        s.close();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        new ObjectOutputStream(bos).writeObject(s);
+        SessionData restored = (SessionData) new ObjectInputStream(
+                new ByteArrayInputStream(bos.toByteArray())).readObject();
+        System.out.println(restored.user + " | " + restored.secretPin + " | " + restored.active);
+
+        System.out.println("sameSingleton=" + (GatewayConfig.getInstance() == GatewayConfig.getInstance()));
+
+        InvoiceService inv = new InvoiceService(new StandardTax());
+        System.out.println("total=" + inv.total(200.0));
+
+        Payment p = new ExpressDecorator(new BasePayment());
+        System.out.println("decoratedCost=" + p.cost());
+    }
+}
+
+--- Output ---
+user | null | false
+sameSingleton=true
+total=220.0
+decoratedCost=115.0
+
+
+================================================================================
+Exercise 12: Custom Annotations, Reflection, ClassLoader & WeakReference
+================================================================================
+
+import java.lang.annotation.*;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.FIELD)
+@interface InjectEndpoint {
+    String value();
+}
+
+class GatewayClient {
+    @InjectEndpoint("https://api.corepay.dz/v2")
+    private String endpoint;
+
+    String getEndpoint() {
+        return endpoint;
+    }
+}
+
+public class CorePayApp {
+    public static void main(String[] args) throws Exception {
+        GatewayClient client = new GatewayClient();
+        for (Field f : GatewayClient.class.getDeclaredFields()) {
+            if (f.isAnnotationPresent(InjectEndpoint.class)) {
+                f.setAccessible(true);
+                f.set(client, f.getAnnotation(InjectEndpoint.class).value());
+            }
+        }
+        System.out.println("endpoint=" + client.getEndpoint());
+
+        System.out.println("StringLoader=" + String.class.getClassLoader());
+        System.out.println("AppLoader=" + CorePayApp.class.getClassLoader().getName());
+
+        Object tempCache = new Object();
+        WeakReference<Object> weakCache = new WeakReference<>(tempCache);
+        tempCache = null;
+        System.gc();
+        System.out.println("weakCleared=" + (weakCache.get() == null));
+    }
+}
+
+--- Output ---
+endpoint=https://api.corepay.dz/v2
+StringLoader=null
+AppLoader=app
+weakCleared=true
